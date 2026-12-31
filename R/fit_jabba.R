@@ -120,6 +120,14 @@ fit_jabba = function(jbinput,
   jbd$q_bounds <- jbd$q_bounds * mucatch
   qbound <- jbd$q_bounds
   
+  # q1 prior is on the q scale too: both limits for "range", only the mean (not log.sd) for "lnorm"
+  q1.range <- jbinput$settings$q1.dist == "range"
+  if(q1.range) {
+    jbd$q1.pr <- jbd$q1.pr * mucatch
+  } else {
+    jbd$q1.pr[1] <- jbd$q1.pr[1] * mucatch
+  }
+  
   # Projection TACs must be scaled for JAGS, but keep jbinput unchanged for output labels
   if(isTRUE(jbinput$settings$projection) && !is.null(jbd$TAC)) {
     jbd$TAC <- jbd$TAC / mucatch
@@ -128,6 +136,18 @@ fit_jabba = function(jbinput,
   
   # Initial starting values
   if(init.values == FALSE) {
+    
+    # limits of the initial q values, q[1] must also start within its own range prior
+    qlow <- rep(qbound[1], jbd$nq)
+    qupp <- rep(qbound[2], jbd$nq)
+    if(q1.range) {
+      qlow[1] <- jbd$q1.pr[1]
+      qupp[1] <- jbd$q1.pr[2]
+    }
+    # keep 5% away from the limits, or start in the middle if the range is too narrow
+    qmid <- (qlow + qupp) / 2
+    qlow <- pmin(qlow * 1.05, qmid)
+    qupp <- pmax(qupp * 0.95, qmid)
     
     inits <- function() {
       list(
@@ -143,14 +163,14 @@ fit_jabba = function(jbinput,
         ),
         q = pmin(
           pmax(
-            qbound[1] * 1.05,
+            qlow,
             runif(
               jbd$nq,
               min(jbd$I, na.rm = TRUE) / max(jbd$TC, na.rm = TRUE),
               mean(jbd$I, na.rm = TRUE) / max(jbd$TC, na.rm = TRUE)
             )
           ),
-          qbound[2] * 0.95
+          qupp
         ),
         psi = rbeta(1, ab[1], ab[2]),
         isigma2.est = runif(1, 20, 100),
